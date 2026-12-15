@@ -8,7 +8,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
-        files: "angola_efatura.*"
+        files: "metagest_light.*"
         exclude: ".*json$|.*txt$|.*csv|.*md|.*svg"
       - id: check-merge-conflict
       - id: check-ast
@@ -38,11 +38,11 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                angola_efatura/public/dist/.*|
+                metagest_light/public/dist/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                angola_efatura/templates/includes/.*|
-                angola_efatura/public/js/lib/.*
+                metagest_light/templates/includes/.*|
+                metagest_light/public/js/lib/.*
             )$
 
 
@@ -55,11 +55,11 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                angola_efatura/public/dist/.*|
+                metagest_light/public/dist/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                angola_efatura/templates/includes/.*|
-                angola_efatura/public/js/lib/.*
+                metagest_light/templates/includes/.*|
+                metagest_light/public/js/lib/.*
             )$
 
 ci:

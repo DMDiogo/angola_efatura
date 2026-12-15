@@ -3,3 +3,9 @@ __pycache__/
 *$py.class
 *.egg-info/
 .DS_Store
+__pycache__/
+*.pyc
+*.egg-info/
+.DS_Store
+node_modules/
+.env

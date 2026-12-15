@@ -1,9 +1,37 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+from metagest_light.constantes import (
+    DEFAULT_NIF_URL,
+    OPCOES_CODIGO_ISENCAO,
+    OPCOES_REGIME_IVA,
+    REGIME_GERAL,
+)
+
 
 def criar_campos_efatura():
     campos = {
+        # Formulário "Configurar a organização" (registo da Empresa).
+        # Os valores são validados no wizard e copiados para a Books Company ao criá-la.
+        "Books Setup Wizard": [
+            {
+                "fieldname": "nif_empresa",
+                "label": "NIF da Empresa",
+                "fieldtype": "Data",
+                "reqd": 1,
+                "insert_after": "company_name",
+                "description": "Validado online. O nome oficial devolvido substitui o Nome da Empresa.",
+            },
+            {
+                "fieldname": "regime_fiscal_iva",
+                "label": "Regime de IVA",
+                "fieldtype": "Select",
+                "options": OPCOES_REGIME_IVA,
+                "default": REGIME_GERAL,
+                "reqd": 1,
+                "insert_after": "nif_empresa",
+            },
+        ],
         "Books Company": [
             {
                 "fieldname": "nif_empresa",
@@ -14,10 +42,10 @@ def criar_campos_efatura():
             },
             {
                 "fieldname": "regime_fiscal_iva",
-                "label": "Regime Fiscal IVA",
+                "label": "Regime de IVA",
                 "fieldtype": "Select",
-                "options": "Regime Geral\nRegime Simplificado\nRegime de Exclusão",
-                "default": "Regime Geral",
+                "options": OPCOES_REGIME_IVA,
+                "default": REGIME_GERAL,
                 "insert_after": "nif_empresa",
                 "description": "Define se a empresa calcula/liquida IVA nas vendas",
             },
@@ -50,7 +78,7 @@ def criar_campos_efatura():
                 "fieldname": "url_validacao_nif",
                 "label": "URL Validação NIF",
                 "fieldtype": "Data",
-                "default": "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif",
+                "default": DEFAULT_NIF_URL,
                 "insert_after": "chave_privada_agt",
             },
             {
@@ -71,6 +99,55 @@ def criar_campos_efatura():
                 "label": "Senha AGT",
                 "fieldtype": "Password",
                 "insert_after": "usuario_agt",
+            },
+        ],
+        # Item / Serviço / Produto: isenção de IVA e retenção na fonte (só Serviços).
+        "Books Item": [
+            {
+                "fieldname": "fiscal_angola_section",
+                "label": "IVA e Retenção na Fonte",
+                "fieldtype": "Section Break",
+                "insert_after": "gst_hsn_code",
+            },
+            {
+                "fieldname": "isento_iva",
+                "label": "Isento de IVA",
+                "fieldtype": "Check",
+                "default": 0,
+                "insert_after": "fiscal_angola_section",
+            },
+            {
+                "fieldname": "codigo_isencao_iva",
+                "label": "Tipo de Isenção",
+                "fieldtype": "Select",
+                "options": OPCOES_CODIGO_ISENCAO,
+                "depends_on": "eval:doc.isento_iva",
+                "mandatory_depends_on": "eval:doc.isento_iva",
+                "insert_after": "isento_iva",
+            },
+            {
+                "fieldname": "motivo_isencao_iva",
+                "label": "Motivo da Isenção",
+                "fieldtype": "Small Text",
+                "read_only": 1,
+                "depends_on": "eval:doc.isento_iva",
+                "insert_after": "codigo_isencao_iva",
+            },
+            {
+                "fieldname": "retencao_na_fonte",
+                "label": "Sujeito a Retenção na Fonte",
+                "fieldtype": "Check",
+                "default": 0,
+                "depends_on": "eval:doc.item_type == 'Service'",
+                "insert_after": "motivo_isencao_iva",
+            },
+            {
+                "fieldname": "taxa_retencao_na_fonte",
+                "label": "Taxa de Retenção na Fonte (%)",
+                "fieldtype": "Percent",
+                "depends_on": "eval:doc.item_type == 'Service' && doc.retencao_na_fonte",
+                "mandatory_depends_on": "eval:doc.item_type == 'Service' && doc.retencao_na_fonte",
+                "insert_after": "retencao_na_fonte",
             },
         ],
         "Books Number Series": [
@@ -116,7 +193,7 @@ def criar_campos_efatura():
                 "fieldname": "codigo_isencao_iva",
                 "label": "Código de Isenção IVA",
                 "fieldtype": "Select",
-                "options": "\nM00 - Regime Transitório\nM02 - Transmissão de bens e serviços não sujeita\nM04 - Isento nos termos do CIVA",
+                "options": OPCOES_CODIGO_ISENCAO,
                 "insert_after": "item_tax_template",
                 "in_list_view": 1,
             },
@@ -187,4 +264,4 @@ def criar_campos_efatura():
 
     create_custom_fields(campos, update=True)
     frappe.db.commit()
-    print("Custom fields da angola_efatura atualizados com sucesso.")
+    print("Custom fields da metagest_light atualizados com sucesso.")

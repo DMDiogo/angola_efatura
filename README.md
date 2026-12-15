@@ -1,32 +1,37 @@
-### Angola E-Fatura
+### Metagest Light
 
-Validação, assinatura e comunicação de faturas no Frappe
+Validação, assinatura e comunicação de faturas no Frappe (Angola / AGT), sobre o Frappe Books.
 
-### Installation
-
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
+### Instalação
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch e-factura
-bench install-app angola_efatura
+bench get-app $URL_OF_THIS_REPO --branch main
+bench --site $SITE install-app metagest_light
+bench --site $SITE migrate
 ```
+
+Os Custom Fields são criados automaticamente no `install-app` e em cada `migrate`.
+
+### Migrar de `angola_efatura`
+
+```bash
+bench --site $SITE uninstall-app angola_efatura
+bench remove-app angola_efatura
+bench get-app $URL_OF_THIS_REPO --branch main
+bench --site $SITE install-app metagest_light
+```
+
+Os Custom Fields já existentes ficam na base de dados e são actualizados (não duplicados).
 
 ### Contributing
 
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+Esta app usa `pre-commit` (ruff, eslint, prettier, pyupgrade):
 
 ```bash
-cd apps/angola_efatura
+cd apps/metagest_light
 pre-commit install
 ```
-
-Pre-commit is configured to use the following tools for checking and formatting your code:
-
-- ruff
-- eslint
-- prettier
-- pyupgrade
 
 ### License
 
