@@ -2,6 +2,10 @@
 
 Validação, assinatura e comunicação de faturas no Frappe (Angola / AGT), sobre o Frappe Books.
 
+**Compatibilidade:** Frappe e Frappe Books, branch `version-16`
+(`bench get-app --branch version-16 https://github.com/frappe/frappe-books`).
+A app não funciona com o branch `develop` do Frappe Books, porque os doctypes são diferentes.
+
 ### Instalação
 
 ```bash

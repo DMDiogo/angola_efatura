@@ -12,7 +12,7 @@ from metagest_light.constantes import (
 def criar_campos_efatura():
     campos = {
         # Formulário "Configurar a organização" (registo da Empresa).
-        # Os valores são validados no wizard e copiados para a Books Company ao criá-la.
+        # Os valores são validados no wizard e copiados para as Definições Contabilísticas (Books Accounting Settings) no fim do setup.
         "Books Setup Wizard": [
             {
                 "fieldname": "nif_empresa",
@@ -32,12 +32,12 @@ def criar_campos_efatura():
                 "insert_after": "nif_empresa",
             },
         ],
-        "Books Company": [
+        "Books Accounting Settings": [
             {
                 "fieldname": "nif_empresa",
                 "label": "NIF da Empresa",
                 "fieldtype": "Data",
-                "insert_after": "tax_id",
+                "insert_after": "email",
                 "description": "NIF oficial da empresa emissora",
             },
             {
@@ -107,7 +107,7 @@ def criar_campos_efatura():
                 "fieldname": "fiscal_angola_section",
                 "label": "IVA e Retenção na Fonte",
                 "fieldtype": "Section Break",
-                "insert_after": "gst_hsn_code",
+                "insert_after": "hsn_code",
             },
             {
                 "fieldname": "isento_iva",
@@ -171,13 +171,14 @@ def criar_campos_efatura():
                 "insert_after": "codigo_autorizacao_agt",
             },
         ],
-        "Books Customer": [
+        "Books Party": [
             {
                 "fieldname": "nif_angola",
                 "label": "NIF (Angola)",
                 "fieldtype": "Data",
                 "insert_after": "tax_id",
-                "description": "Número de Identificação Fiscal",
+                "depends_on": "eval:doc.role != 'Supplier'",
+                "description": "Número de Identificação Fiscal (obrigatório para clientes)",
             },
             {
                 "fieldname": "nif_validado_agt",
@@ -185,6 +186,7 @@ def criar_campos_efatura():
                 "fieldtype": "Check",
                 "default": 0,
                 "insert_after": "nif_angola",
+                "depends_on": "eval:doc.role != 'Supplier'",
                 "read_only": 1,
             },
         ],
@@ -194,7 +196,7 @@ def criar_campos_efatura():
                 "label": "Código de Isenção IVA",
                 "fieldtype": "Select",
                 "options": OPCOES_CODIGO_ISENCAO,
-                "insert_after": "item_tax_template",
+                "insert_after": "tax",
                 "in_list_view": 1,
             },
             {

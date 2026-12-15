@@ -1,5 +1,15 @@
 """Constantes partilhadas entre os Custom Fields (setup_fields) e a lógica fiscal (efatura)."""
 
+# Doctypes do Frappe Books (branch version-16) usados pela app.
+DT_SETTINGS = "Books Accounting Settings"  # dados da empresa (documento único)
+DT_SETUP_WIZARD = "Books Setup Wizard"
+DT_PARTY = "Books Party"  # clientes e fornecedores
+DT_ITEM = "Books Item"
+DT_SALES_INVOICE = "Books Sales Invoice"
+DT_SALES_INVOICE_ITEM = "Books Sales Invoice Item"
+DT_NUMBER_SERIES = "Books Number Series"
+DT_TAX = "Books Tax"
+
 DEFAULT_NIF_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif"
 NIF_AGT_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif_AGT"
 

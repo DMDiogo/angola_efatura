@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import time
 import unicodedata
 
 import frappe
@@ -10,6 +11,11 @@ from frappe.utils import flt, now_datetime
 
 from metagest_light.constantes import (
     DEFAULT_NIF_URL,
+    DT_NUMBER_SERIES,
+    DT_PARTY,
+    DT_SETTINGS,
+    DT_SETUP_WIZARD,
+    DT_TAX,
     NIF_AGT_URL,
     MAPA_MOTIVOS_ISENCAO,
     NIF_CONSUMIDOR_FINAL,
@@ -48,16 +54,6 @@ CAMPOS_FISCAIS_ITEM = [
     "retencao_na_fonte",
     "taxa_retencao_na_fonte",
 ]
-
-
-def _get_company_doc(doc):
-    company_name = doc.get("company")
-    if not company_name:
-        companies = frappe.get_all("Books Company", pluck="name", limit=1)
-        company_name = companies[0] if companies else None
-    if not company_name or not frappe.db.exists("Books Company", company_name):
-        return None
-    return frappe.get_doc("Books Company", company_name)
 
 
 # ---------------------------------------------------------------------------
@@ -138,12 +134,25 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
         return resultado
 
     endpoint = (url_base or DEFAULT_NIF_URL).strip()
-    try:
-        resp = requests.get(endpoint, params={"nif": nif_limpo}, timeout=8)
-        resp.raise_for_status()
-        data = resp.json() if resp.content else {}
-    except Exception as exc:
-        msg = _("Não foi possível validar o NIF {0} no serviço externo ({1}).").format(nif_limpo, str(exc))
+    # Duas tentativas: o serviço de validação pode falhar pontualmente (rede, túnel, TLS).
+    falha = None
+    data = {}
+    for tentativa in range(2):
+        try:
+            resp = requests.get(endpoint, params={"nif": nif_limpo}, timeout=8)
+            resp.raise_for_status()
+            data = resp.json() if resp.content else {}
+            falha = None
+            break
+        except Exception as exc:
+            falha = exc
+            if tentativa == 0:
+                time.sleep(1)
+
+    if falha is not None:
+        # O detalhe técnico vai para o Error Log; o utilizador vê uma mensagem simples.
+        frappe.log_error(title="Validação de NIF indisponível", message=f"{endpoint}\n{falha!r}")
+        msg = _("O serviço de validação de NIF está indisponível neste momento. Tente novamente dentro de instantes.")
         if obrigatorio_rede:
             frappe.throw(msg)
         frappe.msgprint(msg, indicator="orange", alert=True)
@@ -210,7 +219,7 @@ def validar_nif_remoto(nif, url_base=None, obrigatorio_rede=False):
 
 
 # ---------------------------------------------------------------------------
-# Registo da Empresa (Books Setup Wizard -> Books Company)
+# Registo da Empresa (Books Setup Wizard -> Books Accounting Settings)
 # ---------------------------------------------------------------------------
 
 
@@ -246,31 +255,34 @@ def validar_setup_wizard(doc, method=None):
 
 
 def copiar_dados_fiscais_do_wizard(doc, method=None):
-    """O setup do Books cria a Empresa só com nome e email: aqui entram o NIF e o regime do wizard."""
-    nif = frappe.db.get_single_value("Books Setup Wizard", "nif_empresa")
-    regime = frappe.db.get_single_value("Books Setup Wizard", "regime_fiscal_iva")
+    """O setup do Books grava a empresa nas Definições Contabilísticas: aí entram o NIF e o regime do wizard.
+
+    Só actua durante o setup (antes de o Books marcar "setup_complete").
+    """
+    if frappe.db.get_single_value(DT_SETTINGS, "setup_complete"):
+        return
+
+    nif = frappe.db.get_single_value(DT_SETUP_WIZARD, "nif_empresa")
+    regime = frappe.db.get_single_value(DT_SETUP_WIZARD, "regime_fiscal_iva")
 
     if nif:
-        doc.nif_empresa = nif
+        doc.nif_empresa = limpar_nif(nif)
         doc.flags.nif_ja_validado = True
     if regime:
         doc.regime_fiscal_iva = regime
 
 
 def validar_company(doc, method=None):
-    nif = (doc.get("nif_empresa") or doc.get("tax_id") or "").strip()
-    if nif:
-        if not doc.get("tax_id"):
-            doc.tax_id = nif
-        if hasattr(doc, "nif_empresa") and not doc.get("nif_empresa"):
-            doc.nif_empresa = nif
+    """Validações da empresa (Books Accounting Settings)."""
+    copiar_dados_fiscais_do_wizard(doc)
+
+    nif = limpar_nif(doc.get("nif_empresa"))
 
     regime = doc.get("regime_fiscal_iva")
     if regime and regime not in REGIMES_IVA:
         frappe.throw(_("Regime de IVA inválido: {0}.").format(regime))
 
-    mudou_nif = doc.is_new() or doc.has_value_changed("nif_empresa")
-    if nif and mudou_nif and not doc.flags.nif_ja_validado:
+    if nif and doc.has_value_changed("nif_empresa") and not doc.flags.nif_ja_validado:
         valido, msg = validar_nif_remoto(nif, url_base=doc.get("url_validacao_nif") or None)
         if not valido:
             frappe.throw(msg)
@@ -280,6 +292,11 @@ def validar_company(doc, method=None):
             frappe.throw(_("A empresa deve ter o NIF preenchido para ativar a Faturação Eletrónica."))
         if not (doc.get("chave_publica_agt") or "").strip() or not (doc.get("chave_privada_agt") or "").strip():
             frappe.throw(_("Preencha a Chave Pública e a Chave Privada para ativar a Faturação Eletrónica."))
+
+
+def _get_company_doc():
+    """No Frappe Books 16 a empresa são as Definições Contabilísticas (documento único)."""
+    return frappe.get_single(DT_SETTINGS)
 
 
 # ---------------------------------------------------------------------------
@@ -319,73 +336,103 @@ def _dados_fiscais_item(item_code, cache=None):
 
 
 # ---------------------------------------------------------------------------
-# Clientes e Faturas
+# Clientes (Books Party) e Faturas
 # ---------------------------------------------------------------------------
 
 
-def validar_customer(doc, method=None):
-    nif = (doc.get("nif_angola") or doc.get("tax_id") or "").strip()
+def validar_party(doc, method=None):
+    """Clientes precisam de NIF válido. Fornecedores não são validados."""
+    if doc.get("role") == "Supplier":
+        return
+
+    nome = doc.get("__newname") or doc.name or ""
+    nif = limpar_nif(doc.get("nif_angola") or doc.get("tax_id"))
     if not nif:
-        frappe.throw(_("O cliente {0} deve ter o NIF preenchido na criação/gravação.").format(doc.get("customer_name") or doc.name or ""))
+        frappe.throw(_("O cliente {0} deve ter o NIF preenchido na criação/gravação.").format(nome))
 
     if not doc.get("tax_id"):
         doc.tax_id = nif
-    if hasattr(doc, "nif_angola") and not doc.get("nif_angola"):
+    if not doc.get("nif_angola"):
         doc.nif_angola = nif
 
     validado = 0
     if not _e_consumidor_final(nif):
-        company_doc = _get_company_doc(doc)
-        url_nif = (company_doc.get("url_validacao_nif") if company_doc else "") or DEFAULT_NIF_URL
+        company_doc = _get_company_doc()
+        url_nif = company_doc.get("url_validacao_nif") or DEFAULT_NIF_URL
         resultado = consultar_nif(nif, url_base=url_nif, obrigatorio_rede=False)
         if not resultado["valido"]:
             frappe.throw(resultado["mensagem"])
         validado = 0 if resultado["rede_indisponivel"] else 1
 
-    if hasattr(doc, "nif_validado_agt"):
-        doc.nif_validado_agt = validado
+    doc.nif_validado_agt = validado
 
 
-def _linha_e_isenta(item, dados_item=None):
-    # Isenção definida no Item (campo "Isento de IVA") ou, em último caso, pelo nome do template de imposto.
+TERMOS_ISENCAO = ("isento", "isencao", "isenção")
+
+
+def _taxa_total_do_imposto(imposto, cache):
+    """Soma das taxas de um imposto (Books Tax); None se o imposto não existir."""
+    if imposto not in cache:
+        try:
+            imposto_doc = frappe.get_cached_doc(DT_TAX, imposto)
+            cache[imposto] = sum(flt(linha.rate) for linha in imposto_doc.get("details") or [])
+        except frappe.DoesNotExistError:
+            cache[imposto] = None
+    return cache[imposto]
+
+
+def _linha_e_isenta(item, dados_item=None, cache_impostos=None):
+    """Isenta se o Item está marcado como isento, ou se o imposto da linha tem taxa total 0."""
     if dados_item and dados_item.get("isento_iva"):
         return True
-    template = (item.get("item_tax_template") or "").strip().lower()
-    if not template:
+
+    imposto = (item.get("tax") or "").strip()
+    if not imposto:
         return False
-    termos_isencao = ("isento", "0%", "isencao", "isenção", "zero")
-    return any(termo in template for termo in termos_isencao)
+    if any(termo in imposto.lower() for termo in TERMOS_ISENCAO):
+        return True
+    taxa = _taxa_total_do_imposto(imposto, cache_impostos if cache_impostos is not None else {})
+    return taxa is not None and flt(taxa) == 0
+
+
+def _codigo_item_da_linha(item):
+    return item.get("item") or item.get("item_code") or ""
+
+
+def _total_impostos(doc):
+    return sum(flt(linha.get("amount")) for linha in doc.get("taxes") or [])
+
+
+def _nif_do_cliente(doc):
+    party = doc.get("party")
+    if not party:
+        return ""
+    dados = frappe.db.get_value(DT_PARTY, party, ["nif_angola", "tax_id"], as_dict=True) or {}
+    return limpar_nif(dados.get("nif_angola") or dados.get("tax_id"))
 
 
 def validar_sales_invoice(doc, method=None):
-    company_doc = _get_company_doc(doc)
-    regime = (company_doc.get("regime_fiscal_iva") if company_doc else REGIME_GERAL) or REGIME_GERAL
-    url_nif = (company_doc.get("url_validacao_nif") if company_doc else DEFAULT_NIF_URL) or DEFAULT_NIF_URL
+    company_doc = _get_company_doc()
+    regime = company_doc.get("regime_fiscal_iva") or REGIME_GERAL
+    url_nif = company_doc.get("url_validacao_nif") or DEFAULT_NIF_URL
 
-    if company_doc and company_doc.get("efatura_ativa"):
+    if company_doc.get("efatura_ativa"):
         if not (company_doc.get("chave_publica_agt") or "").strip() or not (company_doc.get("chave_privada_agt") or "").strip():
-            frappe.throw(_("A empresa {0} não tem as Chaves Pública e Privada configuradas para faturação eletrónica.").format(company_doc.name))
+            frappe.throw(
+                _("A empresa {0} não tem as Chaves Pública e Privada configuradas para faturação eletrónica.").format(
+                    company_doc.get("company_name") or ""
+                )
+            )
 
-        serie_nome = (doc.get("naming_series") or "").strip()
-        if serie_nome and frappe.db.exists("Books Number Series", serie_nome):
-            serie_doc = frappe.get_doc("Books Number Series", serie_nome)
+        serie_nome = (doc.get("number_series") or "").strip()
+        if serie_nome and frappe.db.exists(DT_NUMBER_SERIES, serie_nome):
+            serie_doc = frappe.get_doc(DT_NUMBER_SERIES, serie_nome)
             if not serie_doc.get("serie_adquirida_agt"):
                 frappe.throw(_("A série {0} não está marcada como adquirida/autorizada para faturação eletrónica.").format(serie_nome))
 
-    nif_cliente = ""
-    if doc.get("customer"):
-        nif_cliente = (
-            frappe.db.get_value("Books Customer", doc.customer, "nif_angola")
-            or frappe.db.get_value("Books Customer", doc.customer, "tax_id")
-            or ""
-        ).strip()
-
+    nif_cliente = _nif_do_cliente(doc)
     if not nif_cliente:
-        frappe.throw(
-            _("O cliente {0} não tem NIF (Tax ID / NIF Angola) preenchido.").format(
-                doc.customer or ""
-            )
-        )
+        frappe.throw(_("O cliente {0} não tem NIF (Tax ID / NIF Angola) preenchido.").format(doc.get("party") or ""))
 
     if not _e_consumidor_final(nif_cliente):
         valido_nif, msg_nif = validar_nif_remoto(nif_cliente, url_base=url_nif, obrigatorio_rede=False)
@@ -393,30 +440,30 @@ def validar_sales_invoice(doc, method=None):
             frappe.throw(msg_nif)
 
     cache_itens = {}
+    cache_impostos = {}
 
     if regime in (REGIME_SIMPLIFICADO, REGIME_EXCLUSAO):
-        if flt(doc.get("total_taxes_and_charges")) > 0:
-            frappe.throw(
-                _("A empresa está no {0}: não deve calcular/liquidar IVA na fatura.").format(regime)
-            )
+        if _total_impostos(doc) > 0:
+            frappe.throw(_("A empresa está no {0}: não deve calcular/liquidar IVA na fatura.").format(regime))
         for item in doc.get("items") or []:
-            tpl = (item.get("item_tax_template") or "").strip()
-            dados = _dados_fiscais_item(item.get("item_code"), cache_itens)
-            if tpl and not _linha_e_isenta(item, dados):
+            imposto = (item.get("tax") or "").strip()
+            dados = _dados_fiscais_item(_codigo_item_da_linha(item), cache_itens)
+            if imposto and not _linha_e_isenta(item, dados, cache_impostos):
                 frappe.throw(
                     _("Linha #{0}: no {1} não é permitido aplicar taxa tributada de IVA ({2}).").format(
-                        item.idx, regime, tpl
+                        item.idx, regime, imposto
                     )
                 )
 
     resumo_linhas = []
 
     for item in doc.get("items") or []:
-        dados = _dados_fiscais_item(item.get("item_code"), cache_itens)
+        codigo_item = _codigo_item_da_linha(item)
+        dados = _dados_fiscais_item(codigo_item, cache_itens)
         codigo = (item.get("codigo_isencao_iva") or "").strip()
-        nome_item = item.item_code or item.item_name or _("Item")
+        nome_item = codigo_item or _("Item")
 
-        if _linha_e_isenta(item, dados):
+        if _linha_e_isenta(item, dados, cache_impostos):
             # Se a linha ainda não tem código, herda o tipo de isenção definido no Item.
             if not codigo and dados.get("isento_iva"):
                 codigo = (dados.get("codigo_isencao_iva") or "").strip()
@@ -435,31 +482,23 @@ def validar_sales_invoice(doc, method=None):
                 item.codigo_isencao_iva = ""
                 item.motivo_isencao_iva = ""
 
-    if hasattr(doc, "resumo_isencoes_iva"):
-        doc.resumo_isencoes_iva = "\n".join(resumo_linhas)
+    doc.resumo_isencoes_iva = "\n".join(resumo_linhas)
 
 
 def _montar_payload_agt(doc, company_doc):
-    nif_cliente = ""
-    if doc.get("customer"):
-        nif_cliente = (
-            frappe.db.get_value("Books Customer", doc.customer, "nif_angola")
-            or frappe.db.get_value("Books Customer", doc.customer, "tax_id")
-            or ""
-        ).strip()
-
     cache_itens = {}
     itens = []
     for item in doc.get("items") or []:
-        dados = _dados_fiscais_item(item.get("item_code"), cache_itens)
+        codigo_item = _codigo_item_da_linha(item)
+        dados = _dados_fiscais_item(codigo_item, cache_itens)
         retencao = bool(dados.get("retencao_na_fonte"))
         itens.append({
             "linha": item.idx,
-            "item": item.item_code or item.item_name,
-            "quantidade": flt(item.qty),
-            "preco_unitario": flt(item.rate, 2),
-            "montante": flt(item.amount, 2),
-            "template_imposto": item.get("item_tax_template") or "",
+            "item": codigo_item,
+            "quantidade": flt(item.get("qty") or item.get("quantity")),
+            "preco_unitario": flt(item.get("rate"), 2),
+            "montante": flt(item.get("amount"), 2),
+            "imposto": item.get("tax") or "",
             "codigo_isencao_iva": item.get("codigo_isencao_iva") or "",
             "motivo_isencao_iva": item.get("motivo_isencao_iva") or "",
             "retencao_na_fonte": retencao,
@@ -468,22 +507,22 @@ def _montar_payload_agt(doc, company_doc):
 
     return {
         "documento": doc.name,
-        "serie": doc.get("naming_series") or "",
-        "data_emissao": str(doc.get("posting_date") or ""),
+        "serie": doc.get("number_series") or "",
+        "data_emissao": str(doc.get("date") or ""),
         "moeda": doc.get("currency") or "AOA",
         "empresa": {
-            "nome": company_doc.company_name if company_doc else (doc.get("company") or ""),
-            "nif": (company_doc.get("nif_empresa") or company_doc.get("tax_id")) if company_doc else "",
-            "regime_fiscal_iva": company_doc.get("regime_fiscal_iva") if company_doc else REGIME_GERAL,
-            "chave_publica_configurada": bool((company_doc.get("chave_publica_agt") or "").strip()) if company_doc else False,
+            "nome": company_doc.get("company_name") or "",
+            "nif": company_doc.get("nif_empresa") or "",
+            "regime_fiscal_iva": company_doc.get("regime_fiscal_iva") or REGIME_GERAL,
+            "chave_publica_configurada": bool((company_doc.get("chave_publica_agt") or "").strip()),
         },
         "cliente": {
-            "nome": doc.get("customer") or "",
-            "nif": nif_cliente,
+            "nome": doc.get("party") or "",
+            "nif": _nif_do_cliente(doc),
         },
         "totais": {
             "net_total": flt(doc.get("net_total"), 2),
-            "total_impostos": flt(doc.get("total_taxes_and_charges"), 2),
+            "total_impostos": flt(_total_impostos(doc), 2),
             "grand_total": flt(doc.get("grand_total"), 2),
         },
         "resumo_isencoes_iva": doc.get("resumo_isencoes_iva") or "",
@@ -494,7 +533,7 @@ def _montar_payload_agt(doc, company_doc):
 
 
 def enviar_json_agt_apos_salvar(doc, method=None):
-    company_doc = _get_company_doc(doc)
+    company_doc = _get_company_doc()
     payload = _montar_payload_agt(doc, company_doc)
     payload_json = json.dumps(payload, ensure_ascii=False, indent=2)
 
@@ -568,7 +607,7 @@ def processar_submissao_efatura(doc, method=None):
     payload_hash = "|".join(
         [
             str(doc.name or ""),
-            str(doc.posting_date or ""),
+            str(doc.date or ""),
             str(flt(doc.grand_total, 2)),
             str(ultimo_hash),
             now_datetime().isoformat(),

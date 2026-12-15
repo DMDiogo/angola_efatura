@@ -4,7 +4,7 @@ authors = [
     { name = "MonteDeal", email = "suporte@montedeal.ao"}
 ]
 description = "Validação, assinatura e comunicação de faturas no Frappe"
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [

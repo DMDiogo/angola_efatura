@@ -5,11 +5,12 @@ app_description = "Validação, assinatura e comunicação de faturas no Frappe"
 app_email = "suporte@montedeal.ao"
 app_license = "mit"
 
+# Frappe Books, branch version-16.
 required_apps = ["frappe_books"]
 
 use_json_request_body = True
 
-# Cria/actualiza os Custom Fields (Empresa, Wizard, Item, Fatura...) em cada instalação e migração.
+# Cria/actualiza os Custom Fields (Empresa, Wizard, Cliente, Item, Fatura...) em cada instalação e migração.
 after_install = "metagest_light.setup_fields.criar_campos_efatura"
 after_migrate = "metagest_light.setup_fields.criar_campos_efatura"
 
@@ -17,15 +18,14 @@ doc_events = {
     "Books Setup Wizard": {
         "validate": "metagest_light.efatura.validar_setup_wizard",
     },
-    "Books Company": {
-        "before_insert": "metagest_light.efatura.copiar_dados_fiscais_do_wizard",
+    "Books Accounting Settings": {
         "validate": "metagest_light.efatura.validar_company",
+    },
+    "Books Party": {
+        "validate": "metagest_light.efatura.validar_party",
     },
     "Books Item": {
         "validate": "metagest_light.efatura.validar_item",
-    },
-    "Books Customer": {
-        "validate": "metagest_light.efatura.validar_customer",
     },
     "Books Sales Invoice": {
         "validate": "metagest_light.efatura.validar_sales_invoice",
