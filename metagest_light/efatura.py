@@ -10,6 +10,7 @@ from frappe.utils import flt, now_datetime
 
 from metagest_light.constantes import (
     DEFAULT_NIF_URL,
+    NIF_AGT_URL,
     MAPA_MOTIVOS_ISENCAO,
     NIF_CONSUMIDOR_FINAL,
     REGIME_EXCLUSAO,
@@ -95,6 +96,11 @@ def normalizar_regime_iva(texto):
     """Converte o texto do regime devolvido pelo serviço numa das opções do campo Regime de IVA."""
     if not texto:
         return None
+    codigo = str(texto).strip().upper()
+    if codigo == "GNAD":
+        return REGIME_GERAL
+    if codigo == "EXCL":
+        return REGIME_EXCLUSAO
     sem_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
     if "simplific" in sem_acentos:
         return REGIME_SIMPLIFICADO
@@ -149,6 +155,21 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
 
     nao_encontrado = _("NIF {0} não encontrado ou inválido.").format(nif_limpo)
 
+    # Formato do serviço AGT: {"ObterContribuinte": {"mensagem": ..., "contribuinte": {...}}}
+    if isinstance(payload, dict) and "ObterContribuinte" in payload:
+        contribuinte = (payload.get("ObterContribuinte") or {}).get("contribuinte") or {}
+        nome = str(contribuinte.get("nome") or "").strip()
+        if not nome:
+            resultado["mensagem"] = nao_encontrado
+            return resultado
+        resultado.update(
+            valido=True,
+            nome=nome,
+            regime=normalizar_regime_iva(contribuinte.get("regimeIva")),
+            mensagem=_("NIF {0} validado com sucesso.").format(nif_limpo),
+        )
+        return resultado
+
     # Formato real: lista [nif, ?, nome, morada, telefone, email, estado, ?]
     if isinstance(payload, (list, tuple)):
         nome = str(payload[2]).strip() if len(payload) > 2 and payload[2] else ""
@@ -200,7 +221,9 @@ def validar_setup_wizard(doc, method=None):
         frappe.throw(_("O NIF da Empresa é obrigatório."))
 
     # O nome oficial vem do NIF, por isso aqui a rede é obrigatória.
-    resultado = consultar_nif(nif, obrigatorio_rede=not frappe.conf.get("nif_rede_opcional"))
+    resultado = consultar_nif(
+        nif, url_base=NIF_AGT_URL, obrigatorio_rede=not frappe.conf.get("nif_rede_opcional")
+    )
     if not resultado["valido"]:
         frappe.throw(resultado["mensagem"])
 

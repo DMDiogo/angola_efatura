@@ -1,6 +1,7 @@
 """Constantes partilhadas entre os Custom Fields (setup_fields) e a lógica fiscal (efatura)."""
 
 DEFAULT_NIF_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif"
+NIF_AGT_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif_AGT"
 
 # NIF usado em vendas a "Consumidor Final" (não existe no serviço de validação).
 NIF_CONSUMIDOR_FINAL = "999999999"
