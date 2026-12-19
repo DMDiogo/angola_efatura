@@ -20,6 +20,7 @@ doc_events = {
     },
     "Books Accounting Settings": {
         "validate": "metagest_light.efatura.validar_company",
+        "on_update": "metagest_light.efatura.limpar_chaves_do_wizard",
     },
     "Books Party": {
         "validate": "metagest_light.efatura.validar_party",
@@ -37,3 +38,8 @@ doc_events = {
 
 export_python_type_annotations = True
 require_type_annotated_api_methods = True
+
+# Wizard de configuração: o NIF preenche nome, regime e morada na pré-visualização.
+override_doctype_class = {
+    "Books Setup Wizard": "metagest_light.setup_wizard.SetupWizardNIF",
+}

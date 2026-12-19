@@ -3,6 +3,7 @@ import json
 import re
 import time
 import unicodedata
+from urllib.parse import urlsplit
 
 import frappe
 import requests
@@ -97,6 +98,8 @@ def normalizar_regime_iva(texto):
         return REGIME_GERAL
     if codigo == "EXCL":
         return REGIME_EXCLUSAO
+    if codigo == "SIMP":
+        return REGIME_SIMPLIFICADO
     sem_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
     if "simplific" in sem_acentos:
         return REGIME_SIMPLIFICADO
@@ -105,6 +108,14 @@ def normalizar_regime_iva(texto):
     if "geral" in sem_acentos:
         return REGIME_GERAL
     return None
+
+
+def _aplicar_base_configurada(url):
+    """Se o site tiver `angola_erp_url`, os serviços de NIF passam a usar esse endereço (só o servidor muda)."""
+    base = (frappe.conf.get("angola_erp_url") or "").strip().rstrip("/")
+    if not base:
+        return url
+    return base + urlsplit(url).path
 
 
 def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
@@ -133,7 +144,7 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
         resultado["mensagem"] = _("NIF não preenchido.")
         return resultado
 
-    endpoint = (url_base or DEFAULT_NIF_URL).strip()
+    endpoint = _aplicar_base_configurada((url_base or DEFAULT_NIF_URL).strip())
     # Duas tentativas: o serviço de validação pode falhar pontualmente (rede, túnel, TLS).
     falha = None
     data = {}
@@ -212,15 +223,48 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
     return resultado
 
 
+def consultar_nif_contribuinte(nif, url_base=None, obrigatorio_rede=False):
+    """Consulta o NIF no serviço AGT (empresas e pessoas singulares); se não o encontrar, tenta o serviço antigo.
+
+    O serviço antigo (`validar_nif`) devolve vazio para NIFs de empresa, por isso não serve sozinho.
+    """
+    agt = consultar_nif(nif, url_base=NIF_AGT_URL, obrigatorio_rede=obrigatorio_rede)
+    if agt["valido"] or agt["rede_indisponivel"]:
+        return agt
+    return consultar_nif(nif, url_base=url_base, obrigatorio_rede=obrigatorio_rede)
+
+
 def validar_nif_remoto(nif, url_base=None, obrigatorio_rede=False):
     """Compatibilidade: devolve apenas (valido, mensagem)."""
-    resultado = consultar_nif(nif, url_base=url_base, obrigatorio_rede=obrigatorio_rede)
+    resultado = consultar_nif_contribuinte(nif, url_base=url_base, obrigatorio_rede=obrigatorio_rede)
     return resultado["valido"], resultado["mensagem"]
 
 
 # ---------------------------------------------------------------------------
 # Registo da Empresa (Books Setup Wizard -> Books Accounting Settings)
 # ---------------------------------------------------------------------------
+
+
+def validar_chaves_agt(publica, privada):
+    """None se estiver tudo bem; senão, a mensagem de erro. Chaves em branco são aceites."""
+    publica = (publica or "").strip()
+    privada = (privada or "").strip()
+    if not publica and not privada:
+        return None
+    if not publica or not privada:
+        return _("Preencha as duas chaves (pública e privada) ou deixe ambas em branco.")
+    try:
+        from cryptography.hazmat.primitives import serialization
+
+        chave_priv = serialization.load_pem_private_key(privada.encode(), password=None)
+        chave_pub = serialization.load_pem_public_key(publica.encode())
+        formato = (serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        if chave_priv.public_key().public_bytes(*formato) != chave_pub.public_bytes(*formato):
+            return _("A chave privada não corresponde à chave pública.")
+    except Exception:
+        # Formato que não conseguimos ler como PEM: aceita, sem verificar o par.
+        pass
+    return None
 
 
 def validar_setup_wizard(doc, method=None):
@@ -253,6 +297,10 @@ def validar_setup_wizard(doc, method=None):
     if (doc.get("regime_fiscal_iva") or "") not in REGIMES_IVA:
         frappe.throw(_("Selecione o Regime de IVA da empresa."))
 
+    erro_chaves = validar_chaves_agt(doc.get("chave_publica_agt"), doc.get("chave_privada_agt"))
+    if erro_chaves:
+        frappe.throw(erro_chaves)
+
 
 def copiar_dados_fiscais_do_wizard(doc, method=None):
     """O setup do Books grava a empresa nas Definições Contabilísticas: aí entram o NIF e o regime do wizard.
@@ -270,6 +318,21 @@ def copiar_dados_fiscais_do_wizard(doc, method=None):
         doc.flags.nif_ja_validado = True
     if regime:
         doc.regime_fiscal_iva = regime
+
+    for campo in ("telefone_empresa", "morada_empresa", "chave_publica_agt", "chave_privada_agt"):
+        valor = frappe.db.get_single_value(DT_SETUP_WIZARD, campo)
+        if valor:
+            doc.set(campo, valor)
+    if doc.get("chave_publica_agt") or doc.get("chave_privada_agt"):
+        doc.flags.limpar_chaves_do_wizard = True
+
+
+def limpar_chaves_do_wizard(doc, method=None):
+    """Depois de as chaves AGT estarem nas Definições, não ficam guardadas no wizard."""
+    if not doc.flags.get("limpar_chaves_do_wizard"):
+        return
+    for campo in ("chave_publica_agt", "chave_privada_agt"):
+        frappe.db.set_single_value(DT_SETUP_WIZARD, campo, "")
 
 
 def validar_company(doc, method=None):
@@ -359,7 +422,7 @@ def validar_party(doc, method=None):
     if not _e_consumidor_final(nif):
         company_doc = _get_company_doc()
         url_nif = company_doc.get("url_validacao_nif") or DEFAULT_NIF_URL
-        resultado = consultar_nif(nif, url_base=url_nif, obrigatorio_rede=False)
+        resultado = consultar_nif_contribuinte(nif, url_base=url_nif, obrigatorio_rede=False)
         if not resultado["valido"]:
             frappe.throw(resultado["mensagem"])
         validado = 0 if resultado["rede_indisponivel"] else 1
@@ -620,3 +683,56 @@ def processar_submissao_efatura(doc, method=None):
     doc.db_set("assinatura_fiscal", novo_hash, update_modified=False)
     doc.db_set("estado_efatura", "Validado", update_modified=False)
     enviar_json_agt_apos_salvar(doc, method=method)
+
+
+def _codigo_regime(dados):
+    """Código bruto do regime (regimeIva) na resposta do serviço AGT."""
+    if not isinstance(dados, dict):
+        return None
+    contribuinte = (dados.get("ObterContribuinte") or {}).get("contribuinte") or {}
+    return contribuinte.get("regimeIva")
+
+
+def dados_nif_empresa(nif, rede_obrigatoria=True):
+    """Nome, regime e morada do NIF (serviço AGT; a morada vem do serviço antigo), com cache curta."""
+    nif_limpo = limpar_nif(nif)
+    chave = f"metagest_light:nif_empresa:{nif_limpo}"
+    guardado = frappe.cache.get_value(chave)
+    if guardado:
+        return guardado
+
+    agt = consultar_nif(nif_limpo, url_base=NIF_AGT_URL, obrigatorio_rede=rede_obrigatoria)
+    resposta = {
+        "valido": bool(agt["valido"]),
+        "mensagem": agt["mensagem"],
+        "nome": agt["nome"],
+        "regime": agt["regime"],
+        "regime_codigo": _codigo_regime(agt.get("dados")),
+        "morada": None,
+        "telefone": None,
+        "rede_indisponivel": agt["rede_indisponivel"],
+    }
+    if agt["rede_indisponivel"]:
+        return resposta
+
+    if resposta["valido"]:
+        # Serviço antigo: [nif, "", NOME, morada, telefone, email, estado, ""]
+        try:
+            antigo = consultar_nif(nif_limpo, obrigatorio_rede=False)
+            dados = antigo.get("dados")
+            if isinstance(dados, (list, tuple)) and len(dados) > 3 and dados[3]:
+                resposta["morada"] = str(dados[3]).strip()
+            if isinstance(dados, (list, tuple)) and len(dados) > 4 and dados[4]:
+                resposta["telefone"] = str(dados[4]).strip()
+        except Exception:
+            frappe.log_error(title="Morada do NIF indisponível")
+
+    frappe.cache.set_value(chave, resposta, expires_in_sec=600 if resposta["valido"] else 60)
+    return resposta
+
+
+@frappe.whitelist()
+def validar_nif_empresa(nif: str):
+    """Valida o NIF da Empresa e devolve nome, regime e morada."""
+    frappe.only_for("System Manager")
+    return dados_nif_empresa(nif, rede_obrigatoria=not frappe.conf.get("nif_rede_opcional"))

@@ -10,8 +10,8 @@ DT_SALES_INVOICE_ITEM = "Books Sales Invoice Item"
 DT_NUMBER_SERIES = "Books Number Series"
 DT_TAX = "Books Tax"
 
-DEFAULT_NIF_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif"
-NIF_AGT_URL = "https://demo.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif_AGT"
+DEFAULT_NIF_URL = "https://tl.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif"
+NIF_AGT_URL = "https://tl.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif_AGT"
 
 # NIF usado em vendas a "Consumidor Final" (não existe no serviço de validação).
 NIF_CONSUMIDOR_FINAL = "999999999"
@@ -30,3 +30,6 @@ MAPA_MOTIVOS_ISENCAO = {
 # Opções de um campo Select do Frappe: uma por linha, a primeira vazia.
 OPCOES_REGIME_IVA = "\n".join(REGIMES_IVA)
 OPCOES_CODIGO_ISENCAO = "\n" + "\n".join(MAPA_MOTIVOS_ISENCAO)
+
+# NIF "completo": empresa (10 dígitos) ou pessoa singular (9 dígitos + 2 letras + 3 dígitos).
+PADRAO_NIF = r"^(\d{10}|\d{9}[A-Z]{2}\d{3})$"
