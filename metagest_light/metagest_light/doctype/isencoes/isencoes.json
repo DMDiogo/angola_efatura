@@ -7,8 +7,9 @@
  "engine": "InnoDB",
  "field_order": [
   "codigo",
-  "descricao",
   "motivo",
+  "norma_aplicativa",
+  "descricao",
   "ativo"
  ],
  "fields": [
@@ -21,16 +22,22 @@
    "in_standard_filter": 1
   },
   {
-   "fieldname": "descricao",
+   "fieldname": "motivo",
    "fieldtype": "Data",
-   "label": "Descrição",
+   "label": "Motivo",
+   "reqd": 1,
    "in_list_view": 1
   },
   {
-   "fieldname": "motivo",
+   "fieldname": "norma_aplicativa",
+   "fieldtype": "Data",
+   "label": "Norma Aplicativa",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "descricao",
    "fieldtype": "Small Text",
-   "label": "Motivo (texto na factura)",
-   "reqd": 1
+   "label": "Descrição"
   },
   {
    "fieldname": "ativo",
@@ -42,7 +49,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-24 08:00:00.000000",
+ "modified": "2026-12-24 12:32:20.593395",
  "modified_by": "Administrator",
  "module": "Metagest Light",
  "name": "Isencoes",

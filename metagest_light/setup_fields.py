@@ -331,6 +331,12 @@ def criar_campos_efatura():
 
     create_custom_fields(campos, update=True)
 
+    # As opções dos campos de isenção seguem as isenções activas (o doctype pode ainda não existir).
+    if frappe.db.exists("DocType", "Isencoes"):
+        from metagest_light.isencoes import sincronizar_opcoes_isencao
+
+        sincronizar_opcoes_isencao()
+
     # O NIF do cliente é o Tax ID do Books: com nome próprio e obrigatório (menos nos fornecedores).
     make_property_setter("Books Party", "tax_id", "label", "NIF", "Data")
     make_property_setter("Books Party", "tax_id", "reqd", "1", "Check")

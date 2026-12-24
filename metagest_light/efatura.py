@@ -536,10 +536,22 @@ def _nif_do_cliente(doc):
     return limpar_nif(frappe.db.get_value(DT_PARTY, party, "tax_id"))
 
 
+def _chaves_agt_configuradas(company_doc):
+    return bool(
+        (company_doc.get("chave_publica_agt") or "").strip()
+        and (company_doc.get("chave_privada_agt") or "").strip()
+    )
+
+
 def validar_sales_invoice(doc, method=None):
     company_doc = _get_company_doc()
     regime = company_doc.get("regime_fiscal_iva") or REGIME_GERAL
     url_nif = company_doc.get("url_validacao_nif") or DEFAULT_NIF_URL
+
+    if not frappe.conf.get("efatura_opcional") and not _chaves_agt_configuradas(company_doc):
+        frappe.throw(
+            _("A facturação electrónica não está configurada. Preencha as Chaves Pública e Privada (AGT) nas Definições da empresa para poder emitir facturas.")
+        )
 
     if company_doc.get("efatura_ativa"):
         if not (company_doc.get("chave_publica_agt") or "").strip() or not (company_doc.get("chave_privada_agt") or "").strip():
