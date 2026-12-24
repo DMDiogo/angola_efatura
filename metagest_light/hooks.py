@@ -11,8 +11,14 @@ required_apps = ["frappe_books"]
 use_json_request_body = True
 
 # Cria/actualiza os Custom Fields (Empresa, Wizard, Cliente, Item, Fatura...) em cada instalação e migração.
-after_install = "metagest_light.setup_fields.criar_campos_efatura"
-after_migrate = "metagest_light.setup_fields.criar_campos_efatura"
+after_install = [
+    "metagest_light.setup_fields.criar_campos_efatura",
+    "metagest_light.isencoes.preparar_isencoes",
+]
+after_migrate = [
+    "metagest_light.setup_fields.criar_campos_efatura",
+    "metagest_light.isencoes.preparar_isencoes",
+]
 
 doc_events = {
     "Books Setup Wizard": {

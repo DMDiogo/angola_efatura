@@ -26,6 +26,7 @@ from metagest_light.constantes import (
     REGIME_SIMPLIFICADO,
     REGIMES_IVA,
 )
+from metagest_light.isencoes import motivo_da_isencao
 
 # Chaves que o serviço de validação de NIF pode usar para devolver o nome e o regime.
 # Se a resposta real usar outras chaves, basta acrescentá-las aqui.
@@ -397,7 +398,7 @@ def validar_item(doc, method=None):
         codigo = (doc.get("codigo_isencao_iva") or "").strip()
         if not codigo:
             frappe.throw(_("Selecione o Tipo de Isenção para o item isento de IVA."))
-        doc.motivo_isencao_iva = MAPA_MOTIVOS_ISENCAO.get(codigo, codigo)
+        doc.motivo_isencao_iva = motivo_da_isencao(codigo)
     else:
         doc.codigo_isencao_iva = ""
         doc.motivo_isencao_iva = ""
@@ -597,7 +598,7 @@ def validar_sales_invoice(doc, method=None):
                         item.idx, nome_item
                     )
                 )
-            motivo = MAPA_MOTIVOS_ISENCAO.get(codigo, codigo)
+            motivo = motivo_da_isencao(codigo)
             item.codigo_isencao_iva = codigo
             item.motivo_isencao_iva = motivo
             resumo_linhas.append(f"Linha #{item.idx} ({nome_item}) - {codigo}: {motivo}")
