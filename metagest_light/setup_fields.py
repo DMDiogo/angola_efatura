@@ -235,8 +235,24 @@ def criar_campos_efatura():
                 "fieldtype": "Check",
                 "default": 0,
                 "insert_after": "tax_id",
-                "depends_on": "eval:doc.role != 'Supplier'",
+                "depends_on": "",
                 "read_only": 1,
+            },
+            {
+                "fieldname": "iva_cativo",
+                "label": "IVA Cativo",
+                "fieldtype": "Check",
+                "default": 0,
+                "insert_after": "nif_validado_agt",
+            },
+            {
+                "fieldname": "percentagem_iva_cativo",
+                "label": "Percentagem IVA Cativo",
+                "fieldtype": "Select",
+                "options": "0\n50\n100",
+                "default": "0",
+                "depends_on": "eval:doc.iva_cativo",
+                "insert_after": "iva_cativo",
             },
         ],
         "Books Sales Invoice Item": [
@@ -317,8 +333,10 @@ def criar_campos_efatura():
 
     # O NIF do cliente é o Tax ID do Books: com nome próprio e obrigatório (menos nos fornecedores).
     make_property_setter("Books Party", "tax_id", "label", "NIF", "Data")
-    make_property_setter(
-        "Books Party", "tax_id", "mandatory_depends_on", "eval:doc.role != 'Supplier'", "Code"
+    make_property_setter("Books Party", "tax_id", "reqd", "1", "Check")
+    frappe.db.delete(
+        "Property Setter",
+        {"doc_type": "Books Party", "field_name": "tax_id", "property": "mandatory_depends_on"},
     )
     frappe.db.commit()
     print("Custom fields da metagest_light atualizados com sucesso.")

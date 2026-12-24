@@ -428,7 +428,8 @@ def _dados_fiscais_item(item_code, cache=None):
 
 
 def _cliente_com_nif(doc):
-    return doc.get("role") != "Supplier"
+    """Clientes, fornecedores e partes com os dois papéis: todos têm NIF obrigatório e validado."""
+    return True
 
 
 def definir_nome_do_cliente(doc, method=None):
@@ -441,8 +442,22 @@ def definir_nome_do_cliente(doc, method=None):
 
     resultado = consultar_contribuinte_com_cache(nif)
     if resultado["valido"] and resultado.get("nome"):
-        doc.name = resultado["nome"]
-        doc.set("__newname", resultado["nome"])
+        nome = resultado["nome"]
+        if frappe.db.exists(DT_PARTY, nome):
+            frappe.throw(
+                _("Já existe uma ficha com o nome oficial {0}. Se for cliente e fornecedor, use o papel Both nessa ficha.").format(nome)
+            )
+        doc.name = nome
+        doc.set("__newname", nome)
+
+
+def _validar_iva_cativo(doc):
+    """IVA Cativo: 50 ou 100 quando marcado; 0 quando não."""
+    if not doc.get("iva_cativo"):
+        doc.percentagem_iva_cativo = "0"
+        return
+    if str(doc.get("percentagem_iva_cativo") or "0") not in ("50", "100"):
+        frappe.throw(_("Indique a percentagem do IVA Cativo: 50 ou 100."))
 
 
 def validar_party(doc, method=None):
@@ -453,8 +468,12 @@ def validar_party(doc, method=None):
     nome = doc.get("__newname") or doc.name or ""
     nif = limpar_nif(doc.get("tax_id"))
     if not nif:
-        frappe.throw(_("O cliente {0} deve ter o NIF (Tax ID) preenchido.").format(nome))
+        frappe.throw(_("O cliente/fornecedor {0} deve ter o NIF preenchido.").format(nome))
     doc.tax_id = nif
+
+    if _e_consumidor_final(nif) and doc.get("role") == "Supplier":
+        frappe.throw(_("O NIF {0} é só do Cliente Diversos e não pode ser usado num fornecedor.").format(nif))
+    _validar_iva_cativo(doc)
 
     validado = 0
     if _e_consumidor_final(nif):

@@ -23,7 +23,7 @@ doc_events = {
         "on_update": "metagest_light.efatura.limpar_chaves_do_wizard",
     },
     "Books Party": {
-        "before_naming": "metagest_light.efatura.definir_nome_do_cliente",
+        "before_insert": "metagest_light.efatura.definir_nome_do_cliente",
         "validate": "metagest_light.efatura.validar_party",
     },
     "Books Defaults": {

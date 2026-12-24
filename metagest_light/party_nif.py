@@ -16,8 +16,8 @@ class BooksPartyNIF(BooksParty):
         self.preencher_nome_pelo_nif()
 
     def preencher_nome_pelo_nif(self):
-        # Só em clientes novos: o nome de um cliente já criado é o seu identificador.
-        if not self.is_new() or self.get("role") == "Supplier":
+        # Só em registos novos: o nome de um cliente ou fornecedor já criado é o seu identificador.
+        if not self.is_new():
             return
 
         nif = limpar_nif(self.get("tax_id"))
