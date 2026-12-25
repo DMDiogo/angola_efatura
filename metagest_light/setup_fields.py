@@ -298,10 +298,17 @@ def criar_campos_efatura():
                 "read_only": 1,
             },
             {
+                "fieldname": "agt_dados_section_break",
+                "label": "Dados Fiscais (AGT)",
+                "fieldtype": "Section Break",
+                "collapsible": 1,
+                "insert_after": "resumo_isencoes_iva",
+            },
+            {
                 "fieldname": "hash_anterior",
                 "label": "Hash Anterior",
                 "fieldtype": "Data",
-                "insert_after": "resumo_isencoes_iva",
+                "insert_after": "agt_dados_section_break",
                 "read_only": 1,
             },
             {

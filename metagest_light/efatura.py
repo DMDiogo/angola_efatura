@@ -643,7 +643,7 @@ def _montar_payload_agt(doc, company_doc):
         })
 
     return {
-        "documento": doc.name,
+        "documento": doc.get("doc_agt") or doc.name,
         "serie": doc.get("number_series") or "",
         "data_emissao": str(doc.get("date") or ""),
         "moeda": doc.get("currency") or "AOA",
@@ -726,24 +726,33 @@ def enviar_json_agt_apos_salvar(doc, method=None):
         doc.db_set("resposta_agt", resposta_texto, update_modified=False)
 
 
+# O hash de cada documento encadeia no do documento anterior da mesma série (confirmar a regra com a AGT).
+HASH_POR_SERIE = True
+
+
 def processar_submissao_efatura(doc, method=None):
+    filtros = {
+        "name": ["!=", doc.name],
+        "docstatus": 1,
+        "assinatura_fiscal": ["!=", ""],
+    }
+    if HASH_POR_SERIE:
+        filtros["number_series"] = doc.get("number_series")
     ultimo_hash = (
         frappe.db.get_value(
             "Books Sales Invoice",
-            {
-                "name": ["!=", doc.name],
-                "docstatus": 1,
-                "assinatura_fiscal": ["!=", ""],
-            },
+            filtros,
             "assinatura_fiscal",
             order_by="creation desc",
         )
         or ""
     )
 
+    # O número oficial (doc_agt, atribuído ao submeter); o nome interno só serve de alternativa.
+    numero = str(doc.get("doc_agt") or doc.name or "")
     payload_hash = "|".join(
         [
-            str(doc.name or ""),
+            numero,
             str(doc.date or ""),
             str(flt(doc.grand_total, 2)),
             str(ultimo_hash),
