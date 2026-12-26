@@ -364,6 +364,10 @@ def validar_company(doc, method=None):
     """Validações da empresa (Books Accounting Settings)."""
     copiar_dados_fiscais_do_wizard(doc)
 
+    erro_chaves = validar_chaves_agt(doc.get("chave_publica_agt"), doc.get("chave_privada_agt"))
+    if erro_chaves:
+        frappe.throw(erro_chaves)
+
     nif = limpar_nif(doc.get("nif_empresa"))
 
     regime = doc.get("regime_fiscal_iva")
