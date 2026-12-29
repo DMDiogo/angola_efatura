@@ -9,6 +9,7 @@ DT_SALES_INVOICE = "Books Sales Invoice"
 DT_SALES_INVOICE_ITEM = "Books Sales Invoice Item"
 DT_NUMBER_SERIES = "Books Number Series"
 DT_TAX = "Books Tax"
+DT_ADDRESS = "Books Address"
 
 # Clientes, fornecedores e facturas (empresas e pessoas singulares).
 DEFAULT_NIF_URL = "https://tl.angolaerp.co.ao/api/method/aoerp_tools.util.angola.validar_nif_AGT_all"
@@ -39,3 +40,7 @@ PADRAO_NIF = r"^(\d{10}|\d{9}[A-Z]{2}\d{3})$"
 
 # Só um cliente pode ter o NIF do consumidor final.
 NOME_CLIENTE_DIVERSOS = "Cliente Diversos"
+
+# O validador devolve a morada como texto livre, sem cidade. O Books exige cidade e país na morada.
+PAIS_DAS_MORADAS = "Angola"
+CIDADE_NAO_INFORMADA = "N/D"

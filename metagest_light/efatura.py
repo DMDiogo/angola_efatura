@@ -11,7 +11,9 @@ from frappe import _
 from frappe.utils import flt, now_datetime
 
 from metagest_light.constantes import (
+    CIDADE_NAO_INFORMADA,
     DEFAULT_NIF_URL,
+    DT_ADDRESS,
     DT_NUMBER_SERIES,
     DT_PARTY,
     DT_SETTINGS,
@@ -21,6 +23,7 @@ from metagest_light.constantes import (
     NIF_ANTIGO_URL,
     MAPA_MOTIVOS_ISENCAO,
     NIF_CONSUMIDOR_FINAL,
+    PAIS_DAS_MORADAS,
     REGIME_EXCLUSAO,
     REGIME_GERAL,
     REGIME_SIMPLIFICADO,
@@ -91,6 +94,50 @@ def _procurar_valor(dados, chaves, profundidade=3):
     return None
 
 
+CHAVES_ENDERECO_NIF = (
+    "morada",
+    "endereco",
+    "endereço",
+    "address",
+    "morada_fiscal",
+    "moradafiscal",
+    "endereco_fiscal",
+    "enderecofiscal",
+    "domicilio_fiscal",
+    "domiciliofiscal",
+)
+
+
+def _texto_do_endereco(valor):
+    """A morada como uma linha de texto: aceita texto, ou um dicionário/lista de partes."""
+    if isinstance(valor, str):
+        return " ".join(valor.split()) or None
+    if isinstance(valor, dict):
+        partes = [_texto_do_endereco(v) for v in valor.values()]
+    elif isinstance(valor, (list, tuple)):
+        partes = [_texto_do_endereco(v) for v in valor]
+    else:
+        return None
+    return ", ".join(p for p in partes if p) or None
+
+
+def _procurar_endereco(dados):
+    """Primeira chave de morada, em qualquer nível (até 3) de um dicionário."""
+    if not isinstance(dados, dict):
+        return None
+    minusculas = {str(k).lower(): v for k, v in dados.items()}
+    for chave in CHAVES_ENDERECO_NIF:
+        texto = _texto_do_endereco(minusculas.get(chave))
+        if texto:
+            return texto
+    for valor in dados.values():
+        if isinstance(valor, dict):
+            texto = _procurar_endereco(valor)
+            if texto:
+                return texto
+    return None
+
+
 def normalizar_regime_iva(texto):
     """Converte o texto do regime devolvido pelo serviço numa das opções do campo Regime de IVA."""
     if not texto:
@@ -137,6 +184,7 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
         "mensagem": "",
         "nome": None,
         "regime": None,
+        "endereco": None,
         "rede_indisponivel": False,
         "dados": {},
     }
@@ -188,6 +236,7 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
             valido=True,
             nome=nome,
             regime=normalizar_regime_iva(contribuinte.get("regimeIva")),
+            endereco=_procurar_endereco(contribuinte),
             mensagem=_("NIF {0} validado com sucesso.").format(nif_limpo),
         )
         return resultado
@@ -198,7 +247,10 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
         if not nome:
             resultado["mensagem"] = nao_encontrado
             return resultado
-        resultado.update(valido=True, nome=nome, mensagem=_("NIF {0} validado com sucesso.").format(nif_limpo))
+        endereco = _texto_do_endereco(payload[3]) if len(payload) > 3 and payload[3] else None
+        resultado.update(
+            valido=True, nome=nome, endereco=endereco, mensagem=_("NIF {0} validado com sucesso.").format(nif_limpo)
+        )
         return resultado
 
     # Formato em dicionário (por compatibilidade); vazio = NIF inexistente.
@@ -217,6 +269,7 @@ def consultar_nif(nif, url_base=None, obrigatorio_rede=False):
 
         resultado["nome"] = _procurar_valor(payload, CHAVES_NOME_NIF)
         resultado["regime"] = normalizar_regime_iva(_procurar_valor(payload, CHAVES_REGIME_NIF))
+        resultado["endereco"] = _procurar_endereco(payload)
         resultado.update(valido=True, mensagem=_("NIF {0} validado com sucesso.").format(nif_limpo))
         return resultado
 
@@ -242,6 +295,18 @@ def consultar_nif_contribuinte(nif, url_base=None, obrigatorio_rede=False):
     return consultar_nif(nif, url_base=url, obrigatorio_rede=obrigatorio_rede)
 
 
+def _morada_no_servico_antigo(nif):
+    """Morada do NIF no serviço antigo (`validar_nif`), quando o serviço principal não a devolve."""
+    try:
+        antigo = consultar_nif(nif, url_base=NIF_ANTIGO_URL, obrigatorio_rede=False)
+    except Exception:
+        frappe.log_error(title="Morada do NIF indisponível")
+        return None
+    if antigo.get("valido") and not antigo.get("rede_indisponivel"):
+        return antigo.get("endereco")
+    return None
+
+
 def consultar_contribuinte_com_cache(nif):
     """Nome e validade do NIF de um cliente, com cache curta (o formulário pede o preview a cada edição)."""
     nif_limpo = limpar_nif(nif)
@@ -251,6 +316,8 @@ def consultar_contribuinte_com_cache(nif):
         return guardado
 
     resultado = consultar_nif_contribuinte(nif_limpo, obrigatorio_rede=False)
+    if resultado["valido"] and not resultado["rede_indisponivel"] and not resultado.get("endereco"):
+        resultado["endereco"] = _morada_no_servico_antigo(nif_limpo)
     if not resultado["rede_indisponivel"]:
         frappe.cache.set_value(chave, resultado, expires_in_sec=600 if resultado["valido"] else 60)
     return resultado
@@ -432,6 +499,40 @@ def _dados_fiscais_item(item_code, cache=None):
 # ---------------------------------------------------------------------------
 
 
+def nome_do_endereco(morada):
+    """Nome (identificador) da morada no Books, no mesmo formato das que se criam à mão: rua, cidade, país."""
+    linha1 = " ".join((morada or "").split())[:100]
+    return f"{linha1}, {CIDADE_NAO_INFORMADA}, {PAIS_DAS_MORADAS}"
+
+
+def garantir_endereco(morada):
+    """Devolve o nome da morada no Books, criando-a se ainda não existir."""
+    nome = nome_do_endereco(morada)
+    if not frappe.db.exists(DT_ADDRESS, nome):
+        endereco = frappe.get_doc(
+            {
+                "doctype": DT_ADDRESS,
+                "name": nome,
+                "address_line1": " ".join(morada.split())[:100],
+                "city": CIDADE_NAO_INFORMADA,
+                "country": PAIS_DAS_MORADAS,
+            }
+        )
+        endereco.flags.ignore_permissions = True
+        endereco.insert()
+    return nome
+
+
+def _ligar_endereco_do_nif(doc, resultado):
+    """Põe a morada devolvida pelo validador no campo Address, sem tocar numa morada escolhida à mão."""
+    morada = resultado.get("endereco")
+    if not morada:
+        return
+    atual = doc.get("address")
+    if not atual or atual == nome_do_endereco(morada):
+        doc.address = garantir_endereco(morada)
+
+
 def _cliente_com_nif(doc):
     """Clientes, fornecedores e partes com os dois papéis: todos têm NIF obrigatório e validado."""
     return True
@@ -493,6 +594,7 @@ def validar_party(doc, method=None):
         if not resultado["valido"]:
             frappe.throw(resultado["mensagem"])
         validado = 0 if resultado["rede_indisponivel"] else 1
+        _ligar_endereco_do_nif(doc, resultado)
 
     doc.nif_validado_agt = validado
 
