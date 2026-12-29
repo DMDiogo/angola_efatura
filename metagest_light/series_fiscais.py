@@ -10,6 +10,7 @@ from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.model.naming import make_autoname
+from frappe.utils import get_datetime, now_datetime
 
 PREFIXO_INTERNO = "INT-"
 DIGITOS_DA_SERIE = 1
@@ -102,6 +103,8 @@ def criar_campos_doc_agt():
         create_custom_fields({doctype: [campo]}, update=True)
         if tem_serie:
             make_property_setter(doctype, "number_series", "read_only", "1", "Check")
+        if doctype == "Books Sales Invoice" and meta.has_field("date"):
+            make_property_setter(doctype, "date", "read_only", "1", "Check")
     frappe.db.commit()
 
 
@@ -117,9 +120,20 @@ def _codigo_da_serie(doc):
     return None
 
 
+def _fixar_data(doc, ao_inserir):
+    """Factura de venda: a data é a do momento em que é emitida; não se escolhe nem se recua."""
+    if doc.doctype != "Books Sales Invoice":
+        return
+    agora = now_datetime()
+    atual = get_datetime(doc.get("date")) if doc.get("date") else None
+    if ao_inserir or not atual or atual.date() != agora.date():
+        doc.date = agora
+
+
 def escolher_serie(doc, method=None):
     """O servidor escolhe a série (a escolha manual não conta); um documento novo nunca herda número oficial."""
     doc.doc_agt = None
+    _fixar_data(doc, True)
     codigo = _codigo_da_serie(doc)
     if not codigo:
         return
@@ -133,6 +147,7 @@ def atribuir_doc_agt(doc, method=None):
 
     O contador fica bloqueado até ao fim da transacção: se o submit falhar, o número volta atrás.
     """
+    _fixar_data(doc, False)
     if doc.get("doc_agt"):
         return
     serie = (doc.get("number_series") or "").strip()
