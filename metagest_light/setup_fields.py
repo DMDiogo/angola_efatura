@@ -10,6 +10,46 @@ from metagest_light.constantes import (
 )
 
 
+def _ultimo_campo_da_pagina(doctype, nossos):
+    """Último campo da página principal do doctype (o que vem antes do primeiro separador), sem contar os nossos."""
+    ultimo = None
+    for campo in frappe.get_meta(doctype, cached=False).fields:
+        if campo.fieldname in nossos:
+            continue
+        if campo.fieldtype == "Tab Break":
+            break
+        ultimo = campo.fieldname
+    return ultimo
+
+
+CAMPOS_FISCAIS_FACTURA = [
+    "agt_dados_section_break",
+    "hash_anterior",
+    "assinatura_fiscal",
+    "json_enviado_agt",
+    "resposta_agt",
+]
+
+
+def _fixar_ordem_factura():
+    """A secção fiscal fica no fim da página principal da factura, antes do separador Settings.
+
+    O Frappe põe uma secção nova a seguir à secção do campo indicado em insert_after, e no fim da última
+    secção da página principal isso passa para o separador seguinte. A ordem explícita (field_order, a
+    propriedade que o Customize Form usa) não depende disso. Campos que o Books acrescente no futuro
+    entram na sua posição normal.
+    """
+    import json
+
+    doctype = "Books Sales Invoice"
+    campos = frappe.get_meta(doctype, cached=False).fields
+    tipos = {campo.fieldname: campo.fieldtype for campo in campos}
+    ordem = [campo.fieldname for campo in campos if campo.fieldname not in CAMPOS_FISCAIS_FACTURA]
+    posicao = next((i for i, nome in enumerate(ordem) if tipos[nome] == "Tab Break"), len(ordem))
+    ordem[posicao:posicao] = [nome for nome in CAMPOS_FISCAIS_FACTURA if nome in tipos]
+    make_property_setter(doctype, None, "field_order", json.dumps(ordem), "Data", for_doctype=True)
+
+
 def criar_campos_efatura():
     campos = {
         # Formulário "Configurar a organização" (registo da Empresa).
@@ -302,7 +342,7 @@ def criar_campos_efatura():
                 "label": "Dados Fiscais (AGT)",
                 "fieldtype": "Section Break",
                 "collapsible": 1,
-                "insert_after": "resumo_isencoes_iva",
+                "insert_after": "amended_from",
             },
             {
                 "fieldname": "hash_anterior",
@@ -336,7 +376,18 @@ def criar_campos_efatura():
         ],
     }
 
+    # A secção fiscal da factura vai para o fim da página principal, qualquer que seja a versão do Books.
+    nossos_factura = campos["Books Sales Invoice"]
+    ancora = _ultimo_campo_da_pagina("Books Sales Invoice", {c["fieldname"] for c in nossos_factura})
+    if ancora:
+        for campo in nossos_factura:
+            if campo["fieldname"] == "agt_dados_section_break":
+                campo["insert_after"] = ancora
+        print("Secção fiscal da factura depois de:", ancora)
+
     create_custom_fields(campos, update=True)
+
+    _fixar_ordem_factura()
 
     # As opções dos campos de isenção seguem as isenções activas (o doctype pode ainda não existir).
     if frappe.db.exists("DocType", "Isencoes"):
